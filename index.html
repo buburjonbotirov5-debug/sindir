@@ -1,0 +1,445 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>G‘ISHTLARNI SINDIR</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+ background:#090d27;color:white;
+ font-family:Arial,sans-serif;
+ overflow:hidden;
+}
+#menu{
+ height:100dvh;display:flex;
+ flex-direction:column;align-items:center;
+ justify-content:center;gap:22px;
+ text-align:center;padding:20px;
+ background:radial-gradient(circle,#38216f,#080b24);
+}
+h1{
+ color:#50edff;
+ font-size:clamp(28px,6vw,52px);
+ text-shadow:0 0 20px #00cfff;
+}
+button{
+ padding:14px 25px;border:0;border-radius:12px;
+ background:linear-gradient(120deg,#00dfff,#8545ff);
+ color:white;font-size:18px;font-weight:bold;
+ cursor:pointer;touch-action:none;
+}
+#game{
+ display:none;height:100dvh;
+ flex-direction:column;
+}
+#hud{
+ height:55px;flex-shrink:0;
+ display:flex;align-items:center;
+ justify-content:space-around;
+ background:#151747;
+}
+canvas{
+ display:block;width:100%;flex:1;
+ min-height:0;touch-action:none;
+}
+#controls{
+ height:70px;flex-shrink:0;
+ display:flex;justify-content:center;
+ align-items:center;gap:25px;
+ background:#151747;
+}
+#controls button{min-width:70px}
+.author{color:#b8caff;font-size:15px}
+</style>
+</head>
+<body>
+
+<div id="menu">
+ <h1>🧱 G‘ISHTLARNI SINDIR</h1>
+ <p>To‘pni boshqar va barcha g‘ishtlarni sindir!</p>
+ <button id="start">▶ O‘YINNI BOSHLASH</button>
+ <p class="author">Muallif: Raxmonov Samandar</p>
+</div>
+
+<div id="game">
+ <div id="hud">
+  <span>❤️ <b id="lives">3</b></span>
+  <span>🏆 <b id="score">0</b></span>
+  <span>🎯 <b id="level">1</b></span>
+  <button id="pause">⏸</button>
+ </div>
+ <canvas id="canvas"></canvas>
+ <div id="controls">
+  <button id="left">⬅️</button>
+  <button id="launch">▶ OTISH</button>
+  <button id="right">➡️</button>
+ </div>
+</div>
+
+<script>
+"use strict";
+
+const $=id=>document.getElementById(id);
+const canvas=$("canvas");
+const ctx=canvas.getContext("2d");
+
+let W=0,H=0;
+let paddle,ball,bricks=[];
+let score=0,lives=3,level=1;
+let playing=false,paused=false,attached=true;
+let left=false,right=false;
+let last=0,raf=0;
+let best=Number(localStorage.getItem("brickBest")||0);
+
+const colors=[
+ "#ff416c","#ff9f43","#ffe34d",
+ "#32e875","#26c6ff","#aa68ff"
+];
+
+function resize(){
+ const rect=canvas.getBoundingClientRect();
+ const dpr=Math.min(devicePixelRatio||1,2);
+ W=rect.width;H=rect.height;
+ canvas.width=Math.round(W*dpr);
+ canvas.height=Math.round(H*dpr);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+
+ if(paddle){
+  paddle.y=H-35;
+  paddle.x=Math.max(0,Math.min(W-paddle.w,paddle.x));
+  if(attached){
+   ball.x=paddle.x+paddle.w/2;
+   ball.y=paddle.y-ball.r-2;
+  }
+ }
+}
+
+window.addEventListener("resize",resize);
+
+function updateHUD(){
+ $("lives").textContent=lives;
+ $("score").textContent=score;
+ $("level").textContent=level;
+}
+
+function createBricks(){
+ bricks=[];
+ const cols=8;
+ const gap=5;
+ const margin=10;
+ const bw=(W-margin*2-gap*(cols-1))/cols;
+ const bh=19;
+ const rows=Math.min(4+level,7);
+
+ for(let r=0;r<rows;r++){
+  for(let c=0;c<cols;c++){
+   bricks.push({
+    x:margin+c*(bw+gap),
+    y:45+r*(bh+gap),
+    w:bw,h:bh,
+    hp:1+Math.floor(r/3),
+    color:colors[r%colors.length],
+    alive:true
+   });
+  }
+ }
+}
+
+function resetBall(){
+ attached=true;
+ ball.x=paddle.x+paddle.w/2;
+ ball.y=paddle.y-ball.r-2;
+ ball.vx=0;
+ ball.vy=0;
+}
+
+function startGame(){
+ cancelAnimationFrame(raf);
+ $("menu").style.display="none";
+ $("game").style.display="flex";
+
+ score=0;lives=3;level=1;
+ paused=false;playing=true;
+ left=false;right=false;
+
+ resize();
+
+ paddle={
+  x:W/2-55,y:H-35,w:110,h:13,speed:450
+ };
+
+ ball={x:W/2,y:H-60,r:8,vx:0,vy:0};
+
+ createBricks();
+ resetBall();
+ updateHUD();
+
+ $("pause").textContent="⏸";
+ last=0;
+ raf=requestAnimationFrame(loop);
+}
+
+$("start").onclick=startGame;
+
+function launch(){
+ if(!playing||paused||!attached)return;
+ attached=false;
+ const speed=330+level*20;
+ ball.vx=(Math.random()>.5?1:-1)*speed*.65;
+ ball.vy=-speed;
+}
+
+$("launch").onclick=launch;
+
+function movement(id,dir){
+ const el=$(id);
+ el.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  if(dir==="left")left=true;
+  else right=true;
+ });
+ const stop=()=>{
+  if(dir==="left")left=false;
+  else right=false;
+ };
+ el.addEventListener("pointerup",stop);
+ el.addEventListener("pointercancel",stop);
+ el.addEventListener("lostpointercapture",stop);
+}
+movement("left","left");
+movement("right","right");
+
+document.addEventListener("keydown",e=>{
+ if(["ArrowLeft","ArrowRight","Space"].includes(e.code))e.preventDefault();
+ if(e.code==="ArrowLeft"||e.code==="KeyA")left=true;
+ if(e.code==="ArrowRight"||e.code==="KeyD")right=true;
+ if(e.code==="Space"&&!e.repeat)launch();
+});
+document.addEventListener("keyup",e=>{
+ if(e.code==="ArrowLeft"||e.code==="KeyA")left=false;
+ if(e.code==="ArrowRight"||e.code==="KeyD")right=false;
+});
+
+canvas.addEventListener("pointermove",e=>{
+ if(!playing||paused)return;
+ const rect=canvas.getBoundingClientRect();
+ const x=e.clientX-rect.left;
+ paddle.x=Math.max(0,Math.min(W-paddle.w,x-paddle.w/2));
+ if(attached)resetBall();
+});
+
+$("pause").onclick=()=>{
+ if(!playing)return;
+ paused=!paused;
+ $("pause").textContent=paused?"▶":"⏸";
+ if(!paused){
+  last=0;
+  raf=requestAnimationFrame(loop);
+ }
+};
+
+function loseLife(){
+ lives--;
+ updateHUD();
+ if(lives<=0){
+  finish(false);
+  return;
+ }
+ resetBall();
+}
+
+function nextLevel(){
+ level++;
+ updateHUD();
+ if(level>10){
+  finish(true);
+  return;
+ }
+ createBricks();
+ resetBall();
+}
+
+function finish(won){
+ playing=false;
+ cancelAnimationFrame(raf);
+
+ best=Math.max(best,score);
+ localStorage.setItem("brickBest",best);
+
+ $("game").style.display="none";
+ $("menu").style.display="flex";
+
+ $("menu").querySelector("h1").textContent=
+  won?"🏆 G‘ALABA!":"💥 O‘YIN TUGADI!";
+
+ $("menu").querySelector("p").textContent=
+  "Ball: "+score+" | Rekord: "+best;
+
+ $("start").textContent="🔄 QAYTA O‘YNASH";
+}
+
+function update(dt){
+ if(left)paddle.x-=paddle.speed*dt;
+ if(right)paddle.x+=paddle.speed*dt;
+
+ paddle.x=Math.max(0,Math.min(W-paddle.w,paddle.x));
+
+ if(attached){
+  resetBall();
+  return;
+ }
+
+ const oldX=ball.x;
+ const oldY=ball.y;
+
+ ball.x+=ball.vx*dt;
+ ball.y+=ball.vy*dt;
+
+ if(ball.x-ball.r<0){
+  ball.x=ball.r;
+  ball.vx=Math.abs(ball.vx);
+ }
+ if(ball.x+ball.r>W){
+  ball.x=W-ball.r;
+  ball.vx=-Math.abs(ball.vx);
+ }
+ if(ball.y-ball.r<0){
+  ball.y=ball.r;
+  ball.vy=Math.abs(ball.vy);
+ }
+
+ // Platformaga tegish
+ if(ball.vy>0&&
+    ball.y+ball.r>=paddle.y&&
+    oldY+ball.r<=paddle.y+2&&
+    ball.x>=paddle.x-3&&
+    ball.x<=paddle.x+paddle.w+3){
+
+  ball.y=paddle.y-ball.r;
+  const hit=(ball.x-(paddle.x+paddle.w/2))/(paddle.w/2);
+  const speed=Math.hypot(ball.vx,ball.vy);
+  const angle=hit*1.05;
+  ball.vx=speed*Math.sin(angle);
+  ball.vy=-speed*Math.cos(angle);
+ }
+
+ // G‘ishtlar
+ for(const b of bricks){
+  if(!b.alive)continue;
+
+  if(ball.x+ball.r>b.x&&
+     ball.x-ball.r<b.x+b.w&&
+     ball.y+ball.r>b.y&&
+     ball.y-ball.r<b.y+b.h){
+
+   b.hp--;
+   if(b.hp<=0){
+    b.alive=false;
+    score+=10;
+    updateHUD();
+   }
+
+   const overlapX=Math.min(
+    ball.x+ball.r-b.x,
+    b.x+b.w-(ball.x-ball.r)
+   );
+   const overlapY=Math.min(
+    ball.y+ball.r-b.y,
+    b.y+b.h-(ball.y-ball.r)
+   );
+
+   if(overlapX<overlapY)ball.vx*=-1;
+   else ball.vy*=-1;
+
+   break;
+  }
+ }
+
+ bricks=bricks.filter(b=>b.alive);
+
+ if(bricks.length===0){
+  nextLevel();
+  return;
+ }
+
+ if(ball.y-ball.r>H){
+  loseLife();
+ }
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+
+ const bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,"#111849");
+ bg.addColorStop(1,"#29104f");
+ ctx.fillStyle=bg;
+ ctx.fillRect(0,0,W,H);
+
+ // G‘ishtlar
+ for(const b of bricks){
+  ctx.shadowBlur=12;
+  ctx.shadowColor=b.color;
+  ctx.fillStyle=b.color;
+  ctx.beginPath();
+  ctx.roundRect(b.x,b.y,b.w,b.h,5);
+  ctx.fill();
+  ctx.shadowBlur=0;
+
+  if(b.hp>1){
+   ctx.fillStyle="white";
+   ctx.font="bold 11px Arial";
+   ctx.textAlign="center";
+   ctx.fillText(b.hp,b.x+b.w/2,b.y+14);
+  }
+ }
+
+ // Platforma
+ ctx.shadowBlur=18;
+ ctx.shadowColor="#00eaff";
+ ctx.fillStyle="#36edff";
+ ctx.beginPath();
+ ctx.roundRect(paddle.x,paddle.y,paddle.w,paddle.h,8);
+ ctx.fill();
+ ctx.shadowBlur=0;
+
+ // To‘p
+ const g=ctx.createRadialGradient(
+  ball.x-3,ball.y-3,1,
+  ball.x,ball.y,ball.r
+ );
+ g.addColorStop(0,"white");
+ g.addColorStop(1,"#00bfff");
+
+ ctx.fillStyle=g;
+ ctx.beginPath();
+ ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);
+ ctx.fill();
+
+ if(attached){
+  ctx.fillStyle="white";
+  ctx.font="bold 15px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("OTISH TUGMASINI BOSING",W/2,H/2);
+ }
+}
+
+function loop(time){
+ if(!playing||paused)return;
+
+ const dt=last?Math.min((time-last)/1000,.025):0;
+ last=time;
+
+ update(dt);
+
+ if(playing){
+  draw();
+  raf=requestAnimationFrame(loop);
+ }
+}
+
+</script>
+</body>
+</html>
